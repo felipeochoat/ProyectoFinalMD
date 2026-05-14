@@ -196,8 +196,26 @@ select:focus, input:focus { border-color:#58a6ff; }
       <button class="btn btn-primary" onclick="calcularRuta()">🔍 Calcular Ruta Óptima</button>
       <button class="btn btn-clear" onclick="limpiarRuta()">✕ Limpiar</button>
 
-      <div id="loading">⏳ Calculando rutas...</div>
+      
+      <hr style="margin:18px 0;border-color:#30363d">
+
+      <div>
+        <label>Simulación de Vulnerabilidad</label>
+        <select id="sel-eliminar">
+          <option value="">— Selecciona ciudad a eliminar —</option>
+        </select>
+
+        <button class="btn btn-clear" style="margin-top:10px" onclick="eliminarCiudad()">🗑️ Eliminar Ciudad</button>
+        <button class="btn btn-primary" style="margin-top:10px" onclick="restaurarRed()">♻️ Restaurar Red</button>
+
+        <div style="margin-top:10px;font-size:12px;color:#8b949e">
+          Elimina temporalmente una ciudad y todas sus conexiones para observar cómo cambia el grafo.
+        </div>
+      </div>
+
+<div id="loading">⏳ Calculando rutas...</div>
       <div id="resultados"></div>
+<div id="metricas-dinamicas"></div>
     </div>
 
     <!-- TAB: MÉTRICAS -->
@@ -369,6 +387,122 @@ function seleccionarCiudad(nombre) {
   if(!selO.value) { selO.value = nombre; return; }
   if(!selD.value && selD.value !== nombre) { selD.value = nombre; }
 }
+
+
+let ciudadesEliminadas = new Set();
+
+const selEliminar = document.getElementById('sel-eliminar');
+ciudadesOrdenadas.forEach(c => {
+  const opt = document.createElement('option');
+  opt.value = opt.textContent = c;
+  selEliminar.appendChild(opt);
+});
+
+
+function actualizarMetricasDinamicas() {
+  let nodosActivos = 0;
+  let conexionesActivas = 0;
+
+  // Contar nodos visibles
+  nodeLayer.eachLayer(layer => {
+    if(map.hasLayer(layer)) {
+      nodosActivos++;
+    }
+  });
+
+  // Contar conexiones visibles
+  baseLayer.eachLayer(layer => {
+    if(map.hasLayer(layer)) {
+      conexionesActivas++;
+    }
+  });
+
+  // Densidad aproximada
+  let densidad = 0;
+  if(nodosActivos > 1) {
+    densidad = (2 * conexionesActivas) / (nodosActivos * (nodosActivos - 1));
+  }
+
+  // Actualizar panel
+  const panel = document.getElementById('metricas-dinamicas');
+
+  if(panel) {
+    panel.innerHTML = `
+      <div style="padding:12px;background:#161b22;border-radius:10px;margin-top:10px">
+        <b>📊 Estado Actual del Grafo</b><br><br>
+        🌎 Ciudades activas: <b>${nodosActivos}</b><br>
+        🛣️ Conexiones activas: <b>${conexionesActivas}</b><br>
+        📈 Densidad aproximada: <b>${densidad.toFixed(3)}</b>
+      </div>
+    `;
+  }
+}
+
+
+function eliminarCiudad() {
+  const ciudad = document.getElementById('sel-eliminar').value;
+
+  if(!ciudad) {
+    alert('Selecciona una ciudad');
+    return;
+  }
+
+  if(ciudadesEliminadas.has(ciudad)) {
+    alert('La ciudad ya fue eliminada');
+    return;
+  }
+
+  ciudadesEliminadas.add(ciudad);
+
+  nodeLayer.eachLayer(layer => {
+    const tooltip = layer.getTooltip();
+    if(tooltip && tooltip.getContent().includes(ciudad)) {
+      map.removeLayer(layer);
+    }
+  });
+
+  baseLayer.eachLayer(layer => {
+    const tooltip = layer.getTooltip();
+    if(tooltip && tooltip.getContent().includes(ciudad)) {
+      map.removeLayer(layer);
+    }
+  });
+
+  limpiarCapasRuta();
+
+  actualizarMetricasDinamicas();
+
+  document.getElementById('resultados').innerHTML = `
+    <div class="no-route">
+      ⚠️ Se eliminó temporalmente <b>${ciudad}</b> y todas sus carreteras.
+    </div>
+  `;
+}
+
+function restaurarRed() {
+  ciudadesEliminadas.clear();
+
+  nodeLayer.eachLayer(layer => {
+    if(!map.hasLayer(layer)) {
+      layer.addTo(map);
+    }
+  });
+
+  baseLayer.eachLayer(layer => {
+    if(!map.hasLayer(layer)) {
+      layer.addTo(map);
+    }
+  });
+
+  actualizarMetricasDinamicas();
+
+  document.getElementById('resultados').innerHTML = `
+    <div style="padding:12px;background:#161b22;border-radius:8px;text-align:center">
+      ♻️ Red restaurada correctamente.
+    </div>
+  `;
+}
+
 
 // ── CRITERIOS ─────────────────────────────────────────────────
 function toggleCrit(crit, el) {
@@ -600,3 +734,4 @@ function renderVulnerabilidad() {
 </script>
 </body>
 </html>
+<script>actualizarMetricasDinamicas();</script>
