@@ -816,25 +816,51 @@ const NODOS_ARTICULACION = [
   "Turbo","Yopal","Pereira"
 ];
 
-// MST aristas aproximadas (Kruskal por distancia)
-const MST_EDGES = [
-  ["Medellín","Bello"],["Barranquilla","Soledad"],["Bucaramanga","Girón"],
-  ["Cali","Palmira"],["Turbo","Apartadó"],["Armenia","Pereira"],
-  ["Bogotá","Soacha"],["Pereira","Manizales"],["Ibagué","Armenia"],
-  ["Bogotá","Tunja"],["Bogotá","Villavicencio"],["Cali","Buenaventura"],
-  ["Pasto","Ipiales"],["Bogotá","Ibagué"],["Armenia","Manizales"],
-  ["Barranquilla","Cartagena"],["Bucaramanga","Barrancabermeja"],
-  ["Santa Marta","Barranquilla"],["Manizales","Medellín"],
-  ["Cali","Popayán"],["Pereira","Cali"],["Tunja","Bucaramanga"],
-  ["Cartagena","Santa Marta"],["Bogotá","Neiva"],["Neiva","Florencia"],
-  ["Mocoa","Pasto"],["Florencia","Mocoa"],["Riohacha","Valledupar"],
-  ["Santa Marta","Valledupar"],["Bucaramanga","Cúcuta"],
-  ["Barrancabermeja","Barranquilla"],["Medellín","Turbo"],
-  ["Medellín","Apartadó"],["Neiva","Popayán"],["Montería","Sincelejo"],
-  ["Sincelejo","Barranquilla"],["Popayán","Pasto"],["Tumaco","Pasto"],
-  ["Medellín","Quibdó"],["Montería","Turbo"],["Quibdó","Turbo"],
-  ["Villavicencio","Yopal"],["Yopal","Arauca"],
-];
+// ── Kruskal (Union-Find) para MST correcto en tiempo real ──────────────────
+function computeKruskalMST(excludedCity) {
+  // Filtrar aristas que involucren la ciudad excluida
+  const edges = CARRETERAS
+    .filter(([a, b]) => a !== excludedCity && b !== excludedCity)
+    .map(([a, b, dist]) => ({ a, b, dist }))
+    .sort((x, y) => x.dist - y.dist);
+
+  // Union-Find con compresión de rutas y union por rango
+  const parent = {}, rank = {};
+  Object.keys(CIUDADES).forEach(c => { parent[c] = c; rank[c] = 0; });
+
+  function find(x) {
+    if (parent[x] !== x) parent[x] = find(parent[x]);
+    return parent[x];
+  }
+  function union(x, y) {
+    const rx = find(x), ry = find(y);
+    if (rx === ry) return false;
+    if (rank[rx] < rank[ry]) parent[rx] = ry;
+    else if (rank[rx] > rank[ry]) parent[ry] = rx;
+    else { parent[ry] = rx; rank[rx]++; }
+    return true;
+  }
+
+  const mst = [];
+  for (const e of edges) {
+    if (union(e.a, e.b)) mst.push(e);
+  }
+  return mst;
+}
+
+function drawMST(excludedCity) {
+  layers.mst.clearLayers();
+  const mstEdges = computeKruskalMST(excludedCity);
+  let totalKm = 0;
+  mstEdges.forEach(({ a, b, dist }) => {
+    if (!CIUDADES[a] || !CIUDADES[b]) return;
+    totalKm += dist;
+    L.polyline([CIUDADES[a], CIUDADES[b]], {
+      color: '#AB47BC', weight: 4, opacity: 0.85, dashArray: '10 5'
+    }).bindPopup(`<div class="popup-title">MST Kruskal</div>${a} ↔ ${b} | ${dist} km`).addTo(layers.mst);
+  });
+  return { edges: mstEdges.length, km: totalKm };
+}
 
 // ══════════════════════════════════════════════════
 // MAPA
@@ -926,13 +952,8 @@ CARRETERAS.forEach(([a, b, dist, tipo, estado]) => {
   `).addTo(layer);
 });
 
-// Dibujar MST
-MST_EDGES.forEach(([a, b]) => {
-  if (!CIUDADES[a] || !CIUDADES[b]) return;
-  L.polyline([CIUDADES[a], CIUDADES[b]], {
-    color: '#AB47BC', weight: 4, opacity: 0.85, dashArray: '10 5'
-  }).bindPopup(`<div class="popup-title">MST Kruskal</div>${a} ↔ ${b}`).addTo(layers.mst);
-});
+// Dibujar MST inicial con Kruskal correcto
+drawMST(null);
 
 // Dibujar ciudades
 Object.entries(CIUDADES).forEach(([nombre, [lat, lon]]) => {
@@ -1072,9 +1093,11 @@ window.selectArtNode = selectArtNode;
 // ══════════════════════════════════════════════════
 // DIJKSTRA (simplificado en JS)
 // ══════════════════════════════════════════════════
-function buildAdj() {
+function buildAdj(excluir) {
   const adj = {};
   CARRETERAS.forEach(([a, b, dist, tipo, estado]) => {
+    // Ignorar aristas que conectan a la ciudad eliminada
+    if (excluir && (a === excluir || b === excluir)) return;
     if (!adj[a]) adj[a] = [];
     if (!adj[b]) adj[b] = [];
     const vel = (tipo === 'primaria' ? 90 : 60) * estado;
@@ -1149,6 +1172,7 @@ const CRITERIOS = [
 ];
 
 let rutaActiva = null;
+let ciudadEliminada = null;  // ciudad actualmente simulada como eliminada
 
 function calcularRuta() {
   const origen = document.getElementById('sel-origen').value;
@@ -1156,7 +1180,12 @@ function calcularRuta() {
   if (!origen || !destino) { showToast('Selecciona origen y destino'); return; }
   if (origen === destino) { showToast('Origen y destino son la misma ciudad'); return; }
 
-  const adj = buildAdj();
+  // Excluir ciudad eliminada si hay una simulación activa
+  if (ciudadEliminada && (origen === ciudadEliminada || destino === ciudadEliminada)) {
+    showToast(`No puedes rutear desde/hacia ${ciudadEliminada} (está eliminada)`);
+    return;
+  }
+  const adj = buildAdj(ciudadEliminada);
   layers.ruta.clearLayers();
 
   const resultados = {};
@@ -1345,6 +1374,30 @@ function simularEliminacion() {
     </div>
   `;
 
+  // Guardar estado de ciudad eliminada
+  ciudadEliminada = ciudad;
+
+  // Recalcular MST excluyendo la ciudad
+  const mstInfo = drawMST(ciudad);
+  const mstLabel = esArticulacion
+    ? '⚠ Red fragmentada'
+    : `~${Math.round(mstInfo.km / 100) * 100} km (${mstInfo.edges} aristas)`;
+  document.getElementById('hdr-mst').textContent = mstLabel;
+
+  // Recalcular ruta activa si existe y pasa por la ciudad eliminada
+  if (rutaActiva) {
+    const origen = document.getElementById('sel-origen').value;
+    const destino = document.getElementById('sel-destino').value;
+    if (origen && destino && origen !== ciudad && destino !== ciudad) {
+      // Verificar si la ruta activa pasa por la ciudad eliminada
+      const pasaPor = Object.values(rutaActiva).some(r => r && r.path.includes(ciudad));
+      if (pasaPor) {
+        showToast(`Recalculando ruta que pasaba por ${ciudad}...`);
+        calcularRuta();
+      }
+    }
+  }
+
   map.setView([lat, lon], 7);
   showToast(`Simulando eliminación de ${ciudad}`);
 
@@ -1358,6 +1411,18 @@ function limpiarEliminacion() {
   layers.eliminacion.clearLayers();
   map.removeLayer(layers.eliminacion);
   document.getElementById('eliminacion-resultado').style.display = 'none';
+
+  // Restaurar ciudad eliminada y MST original
+  ciudadEliminada = null;
+  drawMST(null);
+
+  // Recalcular ruta con grafo completo si hay una activa
+  if (rutaActiva) {
+    const origen = document.getElementById('sel-origen').value;
+    const destino = document.getElementById('sel-destino').value;
+    if (origen && destino) calcularRuta();
+  }
+
   restoreHeader();
   document.querySelectorAll('.critical-item').forEach(el => el.classList.remove('selected-art'));
   showToast('Red restaurada');

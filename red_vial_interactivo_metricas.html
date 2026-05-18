@@ -270,6 +270,8 @@ let mstLayer = null;
 let vulnerLayer = null;
 let markerOrigen = null;
 let markerDestino = null;
+let currentOrigen = null;
+let currentDestino = null;
 
 // ── MAPA ──────────────────────────────────────────────────────
 const map = L.map('map', { center:[4.5,-74], zoom:6 });
@@ -298,14 +300,11 @@ ARISTAS.forEach(e => {
   .addTo(baseLayer);
 });
 
-// Dibujar MST
-MST_EDGES.forEach(([a,b]) => {
-  const ca = CIUDADES[a], cb = CIUDADES[b];
-  if(!ca||!cb) return;
-  L.polyline([[ca.lat,ca.lon],[cb.lat,cb.lon]], {
-    color:'#CE93D8', weight:4, opacity:.85, dashArray:'8 5'
-  }).bindTooltip(`MST: ${a} ↔ ${b}`).addTo(mstLayerG);
-});
+// Estado de ciudades eliminadas (necesario antes del MST inicial)
+let ciudadesEliminadas = new Set();
+
+// Dibujar MST usando Kruskal en JS (garantiza sin ciclos)
+updateMSTLayer();
 
 // Dibujar vulnerabilidad
 NODOS_CRITICOS.forEach(c => {
@@ -389,8 +388,6 @@ function seleccionarCiudad(nombre) {
 }
 
 
-let ciudadesEliminadas = new Set();
-
 const selEliminar = document.getElementById('sel-eliminar');
 ciudadesOrdenadas.forEach(c => {
   const opt = document.createElement('option');
@@ -439,6 +436,122 @@ function actualizarMetricasDinamicas() {
 }
 
 
+
+// ── KRUSKAL DINÁMICO ──────────────────────────────────────────────────────────
+function computeMSTDynamic() {
+  const ex = ciudadesEliminadas;
+  const activeEdges = ARISTAS
+    .filter(e => !ex.has(e.a) && !ex.has(e.b))
+    .slice()
+    .sort((a, b) => a.distancia - b.distancia);
+
+  const parent = {}, rank = {};
+  Object.keys(CIUDADES).forEach(c => { parent[c] = c; rank[c] = 0; });
+
+  function find(x) {
+    if (parent[x] !== x) parent[x] = find(parent[x]);
+    return parent[x];
+  }
+  function union(x, y) {
+    const rx = find(x), ry = find(y);
+    if (rx === ry) return false;
+    if (rank[rx] < rank[ry]) parent[rx] = ry;
+    else if (rank[rx] > rank[ry]) parent[ry] = rx;
+    else { parent[ry] = rx; rank[rx]++; }
+    return true;
+  }
+
+  const mstEdges = [];
+  for (const edge of activeEdges) {
+    if (union(edge.a, edge.b)) mstEdges.push(edge);
+  }
+  return mstEdges;
+}
+
+function updateMSTLayer() {
+  mstLayerG.clearLayers();
+  const mstEdges = computeMSTDynamic();
+  let totalKm = 0;
+  mstEdges.forEach(e => {
+    const ca = CIUDADES[e.a], cb = CIUDADES[e.b];
+    if (!ca || !cb) return;
+    totalKm += e.distancia;
+    L.polyline([[ca.lat, ca.lon], [cb.lat, cb.lon]], {
+      color: '#CE93D8', weight: 4, opacity: 0.85, dashArray: '8 5'
+    }).bindTooltip('MST: ' + e.a + ' ↔ ' + e.b + ' | ' + e.distancia + ' km').addTo(mstLayerG);
+  });
+  return { edges: mstEdges.length, km: totalKm };
+}
+
+// ── DIJKSTRA DINÁMICO ─────────────────────────────────────────────────────────
+function dijkstraJS(origen, destino, peso) {
+  const ex = ciudadesEliminadas;
+  if (ex.has(origen) || ex.has(destino)) return null;
+
+  const adj = {};
+  ARISTAS.forEach(e => {
+    if (ex.has(e.a) || ex.has(e.b)) return;
+    if (!adj[e.a]) adj[e.a] = [];
+    if (!adj[e.b]) adj[e.b] = [];
+    adj[e.a].push({ node: e.b, w: e[peso] });
+    adj[e.b].push({ node: e.a, w: e[peso] });
+  });
+
+  const dist = {}, prev = {}, visited = new Set();
+  Object.keys(CIUDADES).forEach(c => { dist[c] = Infinity; prev[c] = null; });
+  dist[origen] = 0;
+
+  const pq = [{ node: origen, d: 0 }];
+  while (pq.length > 0) {
+    pq.sort((a, b) => a.d - b.d);
+    const { node: u, d: du } = pq.shift();
+    if (visited.has(u)) continue;
+    visited.add(u);
+    if (u === destino) break;
+    (adj[u] || []).forEach(({ node: v, w }) => {
+      if (visited.has(v)) return;
+      const nd = du + w;
+      if (nd < dist[v]) { dist[v] = nd; prev[v] = u; pq.push({ node: v, d: nd }); }
+    });
+  }
+
+  if (!isFinite(dist[destino])) return null;
+
+  const path = [];
+  for (let c = destino; c !== null; c = prev[c]) path.unshift(c);
+
+  let distKm = 0, tiempoH = 0, estadoSum = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i], b = path[i + 1];
+    const edge = ARISTAS.find(e =>
+      (e.a === a && e.b === b) || (e.a === b && e.b === a));
+    if (edge) { distKm += edge.distancia; tiempoH += edge.tiempo; estadoSum += edge.estado; }
+  }
+
+  return {
+    path,
+    distancia_km: distKm,
+    tiempo_h: tiempoH,
+    estado_promedio: path.length > 1 ? estadoSum / (path.length - 1) : 0,
+    n_tramos: path.length - 1
+  };
+}
+
+function pathTieneCiudadEliminada(path) {
+  return path.some(c => ciudadesEliminadas.has(c));
+}
+
+function recalcularRutaActiva() {
+  if (!currentOrigen || !currentDestino) return;
+  if (ciudadesEliminadas.has(currentOrigen) || ciudadesEliminadas.has(currentDestino)) {
+    limpiarCapasRuta();
+    document.getElementById('resultados').innerHTML =
+      '<div class="no-route">⚠️ El origen o destino fue eliminado. Selecciona nuevas ciudades.</div>';
+    return;
+  }
+  calcularRuta();
+}
+
 function eliminarCiudad() {
   const ciudad = document.getElementById('sel-eliminar').value;
 
@@ -470,13 +583,21 @@ function eliminarCiudad() {
 
   limpiarCapasRuta();
 
+  // Recalcular MST sin la ciudad eliminada
+  const mstInfo = updateMSTLayer();
+
   actualizarMetricasDinamicas();
 
-  document.getElementById('resultados').innerHTML = `
-    <div class="no-route">
-      ⚠️ Se eliminó temporalmente <b>${ciudad}</b> y todas sus carreteras.
-    </div>
-  `;
+  // Recalcular ruta activa si existe
+  recalcularRutaActiva();
+
+  if (!currentOrigen || !currentDestino) {
+    document.getElementById('resultados').innerHTML = `
+      <div class="no-route">
+        ⚠️ Se eliminó <b>${ciudad}</b>. MST recalculado (${mstInfo.edges} aristas, ${mstInfo.km.toFixed(0)} km).
+      </div>
+    `;
+  }
 }
 
 function restaurarRed() {
@@ -494,6 +615,19 @@ function restaurarRed() {
     }
   });
 
+  // Restaurar MST original
+  mstLayerG.clearLayers();
+  MST_EDGES.forEach(([a, b]) => {
+    const ca = CIUDADES[a], cb = CIUDADES[b];
+    if (!ca || !cb) return;
+    L.polyline([[ca.lat, ca.lon], [cb.lat, cb.lon]], {
+      color: '#CE93D8', weight: 4, opacity: 0.85, dashArray: '8 5'
+    }).bindTooltip('MST: ' + a + ' ↔ ' + b).addTo(mstLayerG);
+  });
+
+  currentOrigen = null;
+  currentDestino = null;
+  limpiarCapasRuta();
   actualizarMetricasDinamicas();
 
   document.getElementById('resultados').innerHTML = `
@@ -528,22 +662,37 @@ function calcularRuta() {
   document.getElementById('resultados').innerHTML='';
   
   setTimeout(() => {
+    currentOrigen = origen;
+    currentDestino = destino;
+
     const key = `${origen}||${destino}`;
-    const rutas = RUTAS[key];
-    
+    const rutasPre = RUTAS[key];
     document.getElementById('loading').style.display='none';
-    
-    if(!rutas || Object.keys(rutas).length===0) {
-      document.getElementById('resultados').innerHTML =
-        '<div class="no-route">⚠️ No existe ruta entre estas ciudades.<br>Puede que estén en componentes desconectadas.</div>';
-      return;
-    }
-    
+
+    // Usar routing dinamico si hay ciudades eliminadas y alguna ruta pasa por ellas
+    const usarDinamico = ciudadesEliminadas.size > 0 && (
+      !rutasPre ||
+      Object.values(rutasPre).some(r => r && pathTieneCiudadEliminada(r.path))
+    );
+
+    const CRIT_LABELS = {
+      distancia: 'Distancia mínima (km)',
+      tiempo:    'Tiempo mínimo (horas)',
+      costo:     'Menor costo/desgaste',
+      riesgo:    'Menor riesgo (estado vía)',
+    };
+
     let html = '';
     let primeraCrit = null;
-    
+
     criteriosSeleccionados.forEach(crit => {
-      const res = rutas[crit];
+      let res;
+      if (usarDinamico || !rutasPre || !rutasPre[crit] || pathTieneCiudadEliminada(rutasPre[crit].path)) {
+        const dyn = dijkstraJS(origen, destino, crit);
+        res = dyn ? { ...dyn, label: CRIT_LABELS[crit] } : null;
+      } else {
+        res = rutasPre[crit];
+      }
       if(!res) return;
       
       const color = CRIT_COLORS[crit];
@@ -569,6 +718,12 @@ function calcularRuta() {
       if(!primeraCrit) primeraCrit = res;
     });
     
+    if (!html) {
+      document.getElementById('resultados').innerHTML =
+        '<div class="no-route">⚠️ No existe ruta entre estas ciudades (posible desconexión por ciudad eliminada).</div>';
+      return;
+    }
+
     document.getElementById('resultados').innerHTML = html;
     
     // Centrar mapa en la ruta
