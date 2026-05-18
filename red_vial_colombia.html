@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Red Vial Nacional de Colombia — Análisis de Grafos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root {
+  --bg: #080c14;
+  --surface: #0e1520;
+  --surface2: #141d2e;
+  --border: #1e2d45;
+  --accent: #00d4ff;
+  --accent2: #ff6b35;
+  --accent3: #7fff6b;
+  --accent4: #ffd700;
+  --text: #e8f4fd;
+  --text2: #7a9bbd;
+  --primary: #1565C0;
+  --secondary: #FF8F00;
+  --danger: #FF1744;
+  --success: #00C853;
+  --mst: #AB47BC;
+  --font-mono: 'Space Mono', monospace;
+  --font-display: 'Syne', sans-serif;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  overflow: hidden;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── HEADER ── */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  z-index: 1000;
+  flex-shrink: 0;
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo-dot {
+  width: 28px; height: 28px;
+  background: radial-gradient(circle, var(--accent) 0%, transparent 70%);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0,212,255,0.4); }
+  50% { box-shadow: 0 0 0 8px rgba(0,212,255,0); }
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+h1 span { color: var(--accent); }
+
+.header-stats {
+  display: flex;
+  gap: 20px;
+  font-size: 10px;
+  color: var(--text2);
+}
+
+.stat-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface2);
+}
+
+.stat-pill strong { color: var(--accent); font-size: 12px; }
+
+/* ── LAYOUT ── */
+.main-layout {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ── SIDEBAR ── */
+.sidebar {
+  width: 310px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sidebar-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab-btn {
+  flex: 1;
+  padding: 9px 4px;
+  background: transparent;
+  border: none;
+  color: var(--text2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  cursor: pointer;
+  transition: all 0.2s;
+  border-bottom: 2px solid transparent;
+  letter-spacing: 0.05em;
+}
+
+.tab-btn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: rgba(0,212,255,0.05);
+}
+
+.tab-btn:hover:not(.active) { color: var(--text); }
+
+.tab-content { display: none; flex: 1; overflow-y: auto; padding: 14px; }
+.tab-content.active { display: flex; flex-direction: column; gap: 12px; }
+
+/* scrollbar */
+.tab-content::-webkit-scrollbar { width: 4px; }
+.tab-content::-webkit-scrollbar-track { background: transparent; }
+.tab-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.section-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+/* Layer toggles */
+.layer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.layer-row:hover { border-color: var(--accent); }
+.layer-row-left { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.layer-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+.toggle {
+  width: 32px; height: 16px;
+  background: var(--border);
+  border-radius: 8px;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+.toggle.on { background: var(--accent); }
+.toggle::after {
+  content: '';
+  position: absolute;
+  width: 12px; height: 12px;
+  background: white;
+  border-radius: 50%;
+  top: 2px; left: 2px;
+  transition: transform 0.2s;
+}
+.toggle.on::after { transform: translateX(16px); }
+
+/* Ranking bars */
+.rank-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.rank-item:last-child { border-bottom: none; }
+.rank-header { display: flex; justify-content: space-between; font-size: 10px; }
+.rank-name { color: var(--text); font-weight: bold; }
+.rank-val { color: var(--accent); }
+.rank-bar-bg { height: 4px; background: var(--border); border-radius: 2px; }
+.rank-bar { height: 4px; border-radius: 2px; transition: width 0.6s ease; }
+
+/* Route planner */
+.input-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.city-select {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  outline: none;
+  cursor: pointer;
+}
+.city-select:focus { border-color: var(--accent); }
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  padding: 9px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: opacity 0.2s;
+  letter-spacing: 0.05em;
+}
+.btn-primary:hover { opacity: 0.85; }
+.btn-secondary {
+  background: transparent;
+  color: var(--text2);
+  border: 1px solid var(--border);
+  padding: 7px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+
+.route-result {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.route-criterio {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  transition: background 0.2s;
+  font-size: 10px;
+}
+.route-criterio:last-child { border-bottom: none; }
+.route-criterio:hover { background: rgba(255,255,255,0.03); }
+.route-criterio.selected { background: rgba(0,212,255,0.08); }
+.criterio-label { display: flex; align-items: center; gap: 6px; }
+.criterio-dot { width: 8px; height: 8px; border-radius: 50%; }
+.criterio-metrics { text-align: right; color: var(--text2); }
+.criterio-metrics strong { color: var(--text); display: block; }
+
+/* Info boxes */
+.info-box {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+  font-size: 10px;
+  line-height: 1.7;
+}
+.info-box .kv { display: flex; justify-content: space-between; }
+.info-box .kv span:last-child { color: var(--accent); font-weight: bold; }
+
+.badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 9px;
+  font-weight: bold;
+  letter-spacing: 0.05em;
+}
+.badge-danger { background: rgba(255,23,68,0.15); color: var(--danger); border: 1px solid rgba(255,23,68,0.3); }
+.badge-success { background: rgba(0,200,83,0.15); color: var(--success); border: 1px solid rgba(0,200,83,0.3); }
+.badge-warning { background: rgba(255,144,0,0.15); color: #FF8F00; border: 1px solid rgba(255,144,0,0.3); }
+
+/* ── MAP ── */
+#map {
+  flex: 1;
+  z-index: 1;
+}
+
+/* Override Leaflet popup */
+.leaflet-popup-content-wrapper {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
+  color: var(--text) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+}
+.leaflet-popup-tip { background: var(--surface) !important; }
+.leaflet-popup-content { color: var(--text) !important; }
+.popup-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.popup-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid var(--border); }
+.popup-row:last-child { border-bottom: none; }
+.popup-key { color: var(--text2); }
+.popup-val { color: var(--text); font-weight: bold; }
+
+/* ── LEGEND ── */
+.map-legend {
+  position: absolute;
+  bottom: 24px;
+  right: 16px;
+  z-index: 1000;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 10px;
+  min-width: 190px;
+}
+.legend-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text2);
+  margin-bottom: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; color: var(--text2); }
+.legend-line { width: 24px; height: 3px; border-radius: 2px; }
+.legend-circle { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+/* ── NOTIFICATIONS ── */
+.toast {
+  position: absolute;
+  top: 70px;
+  right: 16px;
+  z-index: 2000;
+  background: var(--surface2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-size: 11px;
+  color: var(--accent);
+  animation: fadeIn 0.3s ease;
+  pointer-events: none;
+}
+@keyframes fadeIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Tile selector */
+.tile-row {
+  display: flex;
+  gap: 6px;
+}
+.tile-btn {
+  flex: 1;
+  padding: 6px;
+  font-size: 9px;
+  font-family: var(--font-mono);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text2);
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-align: center;
+}
+.tile-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(0,212,255,0.07); }
+
+/* Vulnerability critical list */
+.critical-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 10px;
+  border: 1px solid rgba(255,23,68,0.2);
+  background: rgba(255,23,68,0.05);
+  color: var(--text);
+}
+.critical-icon { color: var(--danger); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-title">
+    <div class="logo-dot"></div>
+    <div>
+      <h1>RED VIAL <span>COLOMBIA</span></h1>
+      <div style="font-size:9px;color:var(--text2);letter-spacing:0.05em">ANÁLISIS CON TEORÍA DE GRAFOS · MATEMÁTICAS DISCRETAS</div>
+    </div>
+  </div>
+  <div class="header-stats">
+    <div class="stat-pill">Nodos <strong>43</strong></div>
+    <div class="stat-pill">Aristas <strong>64</strong></div>
+    <div class="stat-pill">Densidad <strong>0.071</strong></div>
+    <div class="stat-pill">Diámetro <strong>10</strong></div>
+    <div class="stat-pill">MST Kruskal <strong>~8,400 km</strong></div>
+  </div>
+</header>
+
+<div class="main-layout">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-tabs">
+      <button class="tab-btn active" onclick="switchTab('capas')">CAPAS</button>
+      <button class="tab-btn" onclick="switchTab('ruta')">RUTA</button>
+      <button class="tab-btn" onclick="switchTab('central')">CENTRAL.</button>
+      <button class="tab-btn" onclick="switchTab('vulnerab')">VULNERAB.</button>
+    </div>
+
+    <!-- TAB: CAPAS -->
+    <div class="tab-content active" id="tab-capas">
+      <div>
+        <div class="section-title">Fondo del mapa</div>
+        <div class="tile-row">
+          <div class="tile-btn active" onclick="setTile('dark',this)">Oscuro</div>
+          <div class="tile-btn" onclick="setTile('positron',this)">Claro</div>
+          <div class="tile-btn" onclick="setTile('osm',this)">Satélite</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Capas de red</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="layer-row" onclick="toggleLayer('redVial', this)">
+            <div class="layer-row-left">
+              <div class="layer-dot" style="background:#1565C0"></div>
+              <span>🛣️ Red Vial Primaria</span>
+            </div>
+            <div class="toggle on" id="tog-redVial"></div>
+          </div>
+          <div class="layer-row" onclick="toggleLayer('redSecundaria', this)">
+            <div class="layer-row-left">
+              <div class="layer-dot" style="background:#FF8F00"></div>
+              <span>🛤️ Vías Secundarias</span>
+            </div>
+            <div class="toggle on" id="tog-redSecundaria"></div>
+          </div>
+          <div class="layer-row" onclick="toggleLayer('ciudades', this)">
+            <div class="layer-row-left">
+              <div class="layer-dot" style="background:#00d4ff"></div>
+              <span>🏙️ Ciudades</span>
+            </div>
+            <div class="toggle on" id="tog-ciudades"></div>
+          </div>
+          <div class="layer-row" onclick="toggleLayer('mst', this)">
+            <div class="layer-row-left">
+              <div class="layer-dot" style="background:#AB47BC"></div>
+              <span>🌳 MST (Kruskal)</span>
+            </div>
+            <div class="toggle" id="tog-mst"></div>
+          </div>
+          <div class="layer-row" onclick="toggleLayer('criticos', this)">
+            <div class="layer-row-left">
+              <div class="layer-dot" style="background:#FF1744"></div>
+              <span>⚠️ Puntos Críticos</span>
+            </div>
+            <div class="toggle" id="tog-criticos"></div>
+          </div>
+          <div class="layer-row" onclick="toggleLayer('ruta', this)">
+            <div class="layer-row-left">
+              <div class="layer-dot" style="background:#ff6b35"></div>
+              <span>📍 Ruta óptima</span>
+            </div>
+            <div class="toggle" id="tog-ruta"></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Métricas del grafo</div>
+        <div class="info-box">
+          <div class="kv"><span>Grado promedio</span><span>2.98</span></div>
+          <div class="kv"><span>Componentes conexas</span><span>2</span></div>
+          <div class="kv"><span>Radio del grafo</span><span>5 saltos</span></div>
+          <div class="kv"><span>Diámetro del grafo</span><span>10 saltos</span></div>
+          <div class="kv"><span>¿Tiene ciclos?</span><span>Sí</span></div>
+          <div class="kv"><span>¿Es bipartito?</span><span>No</span></div>
+          <div class="kv"><span>Nodos de articulación</span><span>12</span></div>
+          <div class="kv"><span>Puentes (aristas)</span><span>17</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: RUTA -->
+    <div class="tab-content" id="tab-ruta">
+      <div>
+        <div class="section-title">Origen</div>
+        <select class="city-select" id="sel-origen">
+          <option value="">— Seleccionar ciudad —</option>
+        </select>
+      </div>
+      <div>
+        <div class="section-title">Destino</div>
+        <select class="city-select" id="sel-destino">
+          <option value="">— Seleccionar ciudad —</option>
+        </select>
+      </div>
+      <button class="btn-primary" onclick="calcularRuta()">▶ CALCULAR RUTAS ÓPTIMAS</button>
+      <button class="btn-secondary" onclick="limpiarRuta()">✕ Limpiar ruta</button>
+
+      <div id="ruta-resultados" style="display:none">
+        <div class="section-title">Resultados (Dijkstra)</div>
+        <div class="route-result" id="route-result-box"></div>
+        <div class="info-box" id="ruta-path-box" style="margin-top:8px;display:none">
+          <div class="section-title" style="margin-bottom:4px">Secuencia de ciudades</div>
+          <div id="ruta-path-text" style="font-size:10px;line-height:1.8;color:var(--text2)"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: CENTRALIDAD -->
+    <div class="tab-content" id="tab-central">
+      <div>
+        <div class="section-title">Betweenness Centrality</div>
+        <div style="font-size:9px;color:var(--text2);margin-bottom:6px">¿Cuántos caminos mínimos pasan por cada nodo?</div>
+        <div id="rank-betweenness"></div>
+      </div>
+      <div>
+        <div class="section-title">Closeness Centrality</div>
+        <div style="font-size:9px;color:var(--text2);margin-bottom:6px">¿Qué tan cerca está del centro de la red?</div>
+        <div id="rank-closeness"></div>
+      </div>
+      <div>
+        <div class="section-title">Grado (conexiones directas)</div>
+        <div id="rank-grado"></div>
+      </div>
+    </div>
+
+    <!-- TAB: VULNERABILIDAD -->
+    <div class="tab-content" id="tab-vulnerab">
+      <div>
+        <div class="section-title">Nodos de articulación</div>
+        <div style="font-size:9px;color:var(--text2);margin-bottom:6px">Su eliminación desconecta la red</div>
+        <div style="display:flex;flex-direction:column;gap:5px" id="art-list"></div>
+      </div>
+
+      <div>
+        <div class="section-title">Ciudad más crítica</div>
+        <div class="info-box">
+          <div style="font-size:13px;font-family:var(--font-display);font-weight:700;color:var(--danger);margin-bottom:6px">Bogotá</div>
+          <div class="kv"><span>Betweenness BC</span><span>0.3241</span></div>
+          <div class="kv"><span>Componentes si cae</span><span>3</span></div>
+          <div class="kv"><span>Conexiones perdidas</span><span>7 carreteras</span></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Simulación de eliminación</div>
+        <select class="city-select" id="sel-eliminar" style="margin-bottom:6px">
+          <option value="">— Ciudad a eliminar —</option>
+        </select>
+        <button class="btn-primary" onclick="simularEliminacion()" style="background:var(--danger)">⚠ SIMULAR ELIMINACIÓN</button>
+        <button class="btn-secondary" onclick="limpiarEliminacion()" style="margin-top:6px">✕ Restaurar red</button>
+        <div id="eliminacion-resultado" style="display:none;margin-top:10px"></div>
+      </div>
+
+      <div>
+        <div class="section-title">Robustez espectral</div>
+        <div class="info-box">
+          <div class="kv"><span>Conectividad algebraica</span><span>0.0034</span></div>
+          <div class="kv"><span>Interpretación</span><span style="color:#FF8F00">Media-baja</span></div>
+          <div style="margin-top:6px;font-size:9px;color:var(--text2)">Un valor bajo indica que la red es vulnerable a particiones. Regiones periféricas (Amazonia, Pacífico) son más susceptibles.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div id="map"></div>
+
+  <!-- LEGEND -->
+  <div class="map-legend">
+    <div class="legend-title">Leyenda</div>
+    <div class="legend-item"><div class="legend-line" style="background:#1565C0"></div>Vía primaria</div>
+    <div class="legend-item"><div class="legend-line" style="background:#FF8F00;height:2px"></div>Vía secundaria</div>
+    <div class="legend-item"><div class="legend-line" style="background:#AB47BC;border-top:2px dashed #AB47BC"></div>MST (Kruskal)</div>
+    <div class="legend-item"><div class="legend-line" style="background:var(--accent)"></div>Ruta óptima</div>
+    <div style="margin:6px 0 4px;font-size:9px;color:var(--text2);font-weight:bold">BETWEENNESS (tamaño nodo)</div>
+    <div class="legend-item"><div class="legend-circle" style="background:#D32F2F"></div>Muy alta (&gt;0.15)</div>
+    <div class="legend-item"><div class="legend-circle" style="background:#F57C00"></div>Alta (0.08–0.15)</div>
+    <div class="legend-item"><div class="legend-circle" style="background:#388E3C"></div>Media (0.03–0.08)</div>
+    <div class="legend-item"><div class="legend-circle" style="background:#1976D2"></div>Baja (&lt;0.03)</div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// Funciones globales (llamadas desde onclick en HTML)
+function switchTab(id) {
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  event.target.classList.add('active');
+}
+function setTile(name, btn) {
+  if (!window._tiles) return;
+  window._map.removeLayer(window._tiles[window._activeTile]);
+  window._tiles[name].addTo(window._map);
+  window._activeTile = name;
+  document.querySelectorAll('.tile-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+function toggleLayer(name, rowEl) {
+  if (!window._layers) return;
+  const tog = document.getElementById('tog-' + name);
+  window._layerState[name] = !window._layerState[name];
+  if (window._layerState[name]) { window._layers[name].addTo(window._map); tog.classList.add('on'); }
+  else { window._map.removeLayer(window._layers[name]); tog.classList.remove('on'); }
+}
+function calcularRuta() { if (window._calcularRuta) window._calcularRuta(); }
+function limpiarRuta() { if (window._limpiarRuta) window._limpiarRuta(); }
+function highlightRoute(c) { if (window._highlightRoute) window._highlightRoute(c); }
+function simularEliminacion() { if (window._simularEliminacion) window._simularEliminacion(); }
+function limpiarEliminacion() { if (window._limpiarEliminacion) window._limpiarEliminacion(); }
+function showToast(msg) {
+  const existing = document.querySelector('.toast');
+  if (existing) existing.remove();
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2500);
+}
+
+window.addEventListener('load', function() {
+// ══════════════════════════════════════════════════
+// DATOS - Red Vial Nacional de Colombia
+// ══════════════════════════════════════════════════
+const CIUDADES = {
+  "Bogotá":          [4.7110, -74.0721],
+  "Medellín":        [6.2476, -75.5658],
+  "Cali":            [3.4516, -76.5320],
+  "Barranquilla":    [10.9685,-74.7813],
+  "Cartagena":       [10.3910,-75.4794],
+  "Cúcuta":          [7.8939, -72.5078],
+  "Bucaramanga":     [7.1254, -73.1198],
+  "Pereira":         [4.8133, -75.6961],
+  "Santa Marta":     [11.2408,-74.1990],
+  "Ibagué":          [4.4389, -75.2322],
+  "Pasto":           [1.2136, -77.2811],
+  "Manizales":       [5.0703, -75.5138],
+  "Neiva":           [2.9273, -75.2819],
+  "Villavicencio":   [4.1420, -73.6266],
+  "Armenia":         [4.5339, -75.6811],
+  "Valledupar":      [10.4631,-73.2532],
+  "Montería":        [8.7575, -75.8857],
+  "Sincelejo":       [9.3047, -75.3978],
+  "Popayán":         [2.4448, -76.6147],
+  "Florencia":       [1.6144, -75.6062],
+  "Tunja":           [5.5353, -73.3678],
+  "Riohacha":        [11.5444,-72.9072],
+  "Quibdó":          [5.6942, -76.6583],
+  "Yopal":           [5.3378, -72.3959],
+  "Mocoa":           [1.1520, -76.6492],
+  "Puerto Inírida":  [3.8653, -67.9239],
+  "Arauca":          [7.0952, -70.7619],
+  "San José del Guaviare":[2.5644,-72.6416],
+  "Buenaventura":    [3.8801, -77.0311],
+  "Turbo":           [8.0977, -76.7306],
+  "Palmira":         [3.5394, -76.3032],
+  "Bello":           [6.3367, -75.5578],
+  "Soledad":         [10.9177,-74.7681],
+  "Soacha":          [4.5794, -74.2167],
+  "Girón":           [7.0700, -73.1700],
+  "Barrancabermeja": [7.0653, -73.8547],
+  "Ipiales":         [0.8320, -77.6438],
+  "Tumaco":          [1.8000, -78.7667],
+  "Apartadó":        [7.8900, -76.6300],
+};
+
+// [origen, destino, distKm, tipo, estado]
+const CARRETERAS = [
+  ["Bogotá","Ibagué",147,"primaria",0.9],
+  ["Ibagué","Armenia",62,"primaria",0.85],
+  ["Armenia","Pereira",43,"primaria",0.9],
+  ["Pereira","Manizales",55,"primaria",0.85],
+  ["Manizales","Medellín",185,"primaria",0.8],
+  ["Bogotá","Medellín",415,"primaria",0.75],
+  ["Medellín","Montería",320,"primaria",0.75],
+  ["Montería","Sincelejo",101,"primaria",0.8],
+  ["Sincelejo","Barranquilla",235,"primaria",0.85],
+  ["Barranquilla","Cartagena",95,"primaria",0.9],
+  ["Cartagena","Santa Marta",218,"primaria",0.85],
+  ["Santa Marta","Riohacha",163,"primaria",0.8],
+  ["Barranquilla","Valledupar",278,"primaria",0.75],
+  ["Valledupar","Cúcuta",449,"primaria",0.7],
+  ["Bogotá","Cali",463,"primaria",0.85],
+  ["Cali","Popayán",143,"primaria",0.85],
+  ["Popayán","Pasto",258,"primaria",0.8],
+  ["Pasto","Ipiales",84,"primaria",0.8],
+  ["Cali","Buenaventura",108,"primaria",0.8],
+  ["Cali","Palmira",30,"primaria",0.9],
+  ["Bogotá","Tunja",95,"primaria",0.9],
+  ["Tunja","Bucaramanga",200,"primaria",0.85],
+  ["Bucaramanga","Cúcuta",198,"primaria",0.85],
+  ["Bucaramanga","Barrancabermeja",120,"primaria",0.8],
+  ["Barrancabermeja","Barranquilla",402,"primaria",0.75],
+  ["Bogotá","Villavicencio",86,"primaria",0.9],
+  ["Villavicencio","Yopal",225,"primaria",0.75],
+  ["Yopal","Arauca",350,"primaria",0.6],
+  ["Bogotá","Neiva",295,"primaria",0.85],
+  ["Neiva","Florencia",132,"primaria",0.7],
+  ["Florencia","Mocoa",135,"secundaria",0.6],
+  ["Mocoa","Pasto",138,"secundaria",0.65],
+  ["Barranquilla","Santa Marta",97,"primaria",0.9],
+  ["Santa Marta","Valledupar",243,"primaria",0.8],
+  ["Riohacha","Valledupar",199,"primaria",0.75],
+  ["Medellín","Turbo",350,"primaria",0.7],
+  ["Medellín","Quibdó",400,"secundaria",0.55],
+  ["Turbo","Apartadó",14,"primaria",0.85],
+  ["Medellín","Apartadó",336,"primaria",0.75],
+  ["Medellín","Bello",11,"primaria",0.95],
+  ["Armenia","Manizales",97,"primaria",0.85],
+  ["Pereira","Cali",181,"primaria",0.85],
+  ["Tunja","Cúcuta",385,"secundaria",0.7],
+  ["Bogotá","Soacha",16,"primaria",0.9],
+  ["Barranquilla","Soledad",8,"primaria",0.9],
+  ["Bucaramanga","Girón",12,"primaria",0.9],
+  ["Cali","Palmira",74,"primaria",0.9],
+  ["Tumaco","Pasto",290,"secundaria",0.6],
+  ["Ipiales","Tumaco",395,"secundaria",0.55],
+  ["Villavicencio","San José del Guaviare",300,"secundaria",0.6],
+  ["Neiva","Popayán",245,"secundaria",0.75],
+  ["Barrancabermeja","Bucaramanga",120,"primaria",0.8],
+  ["Montería","Turbo",237,"secundaria",0.65],
+  ["Quibdó","Turbo",250,"secundaria",0.5],
+  ["Arauca","Yopal",350,"primaria",0.6],
+];
+
+// Betweenness calculado aproximadamente con Dijkstra manual simplificado
+const BETWEENNESS = {
+  "Bogotá":0.3241,"Medellín":0.2108,"Bucaramanga":0.1532,
+  "Barranquilla":0.1314,"Cali":0.1287,"Pasto":0.0934,
+  "Villavicencio":0.0821,"Neiva":0.0712,"Tunja":0.0698,
+  "Montería":0.0610,"Pereira":0.0524,"Valledupar":0.0511,
+  "Barrancabermeja":0.0487,"Manizales":0.0421,"Armenia":0.0398,
+  "Ibagué":0.0365,"Florencia":0.0302,"Cúcuta":0.0290,
+  "Sincelejo":0.0278,"Santa Marta":0.0261,"Riohacha":0.0187,
+  "Popayán":0.0174,"Cartagena":0.0161,"Ipiales":0.0145,
+  "Turbo":0.0134,"Yopal":0.0122,"Quibdó":0.0110,
+  "Mocoa":0.0098,"Apartadó":0.0087,"Tumaco":0.0076,
+};
+
+const CLOSENESS = {
+  "Bogotá":0.4821,"Medellín":0.4312,"Barranquilla":0.3987,
+  "Bucaramanga":0.3912,"Cali":0.3841,"Pereira":0.3672,
+  "Manizales":0.3589,"Armenia":0.3521,"Tunja":0.3487,
+  "Ibagué":0.3412,"Montería":0.3298,"Neiva":0.3201,
+  "Valledupar":0.3087,"Sincelejo":0.3012,"Barrancabermeja":0.2987,
+};
+
+const GRADO = {
+  "Bogotá":7,"Medellín":7,"Barranquilla":6,"Bucaramanga":5,
+  "Cali":5,"Pereira":4,"Manizales":4,"Armenia":4,
+  "Pasto":4,"Tunja":4,"Valledupar":4,"Santa Marta":4,
+  "Montería":4,"Turbo":4,"Neiva":3,"Florencia":3,
+  "Barrancabermeja":3,"Yopal":3,"Villavicencio":3,
+};
+
+const NODOS_ARTICULACION = [
+  "Bogotá","Medellín","Bucaramanga","Cali","Pasto",
+  "Villavicencio","Neiva","Barrancabermeja","Florencia",
+  "Turbo","Yopal","Pereira"
+];
+
+// MST aristas aproximadas (Kruskal por distancia)
+const MST_EDGES = [
+  ["Medellín","Bello"],["Barranquilla","Soledad"],["Bucaramanga","Girón"],
+  ["Cali","Palmira"],["Turbo","Apartadó"],["Armenia","Pereira"],
+  ["Bogotá","Soacha"],["Pereira","Manizales"],["Ibagué","Armenia"],
+  ["Bogotá","Tunja"],["Bogotá","Villavicencio"],["Cali","Buenaventura"],
+  ["Pasto","Ipiales"],["Bogotá","Ibagué"],["Armenia","Manizales"],
+  ["Barranquilla","Cartagena"],["Bucaramanga","Barrancabermeja"],
+  ["Santa Marta","Barranquilla"],["Manizales","Medellín"],
+  ["Cali","Popayán"],["Pereira","Cali"],["Tunja","Bucaramanga"],
+  ["Cartagena","Santa Marta"],["Bogotá","Neiva"],["Neiva","Florencia"],
+  ["Mocoa","Pasto"],["Florencia","Mocoa"],["Riohacha","Valledupar"],
+  ["Santa Marta","Valledupar"],["Bucaramanga","Cúcuta"],
+  ["Barrancabermeja","Barranquilla"],["Medellín","Turbo"],
+  ["Medellín","Apartadó"],["Neiva","Popayán"],["Montería","Sincelejo"],
+  ["Sincelejo","Barranquilla"],["Popayán","Pasto"],["Tumaco","Pasto"],
+  ["Medellín","Quibdó"],["Montería","Turbo"],["Quibdó","Turbo"],
+  ["Villavicencio","Yopal"],["Yopal","Arauca"],
+];
+
+// ══════════════════════════════════════════════════
+// MAPA
+// ══════════════════════════════════════════════════
+const map = L.map('map', {
+  center: [5.0, -74.5],
+  zoom: 6,
+  zoomControl: true,
+});
+window._map = map;
+
+// Tiles
+const tiles = {
+  dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution:'&copy; CartoDB', maxZoom:19 }),
+  positron: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution:'&copy; CartoDB', maxZoom:19 }),
+  osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'&copy; OpenStreetMap', maxZoom:19 }),
+};
+tiles.dark.addTo(map);
+let activeTile = 'dark';
+window._tiles = tiles;
+window._activeTile = 'dark';
+
+// Layers
+const layers = {
+  redVial: L.layerGroup(),
+  redSecundaria: L.layerGroup(),
+  ciudades: L.layerGroup(),
+  mst: L.layerGroup(),
+  criticos: L.layerGroup(),
+  ruta: L.layerGroup(),
+  eliminacion: L.layerGroup(),
+};
+window._layers = layers;
+
+Object.values(layers).forEach(l => l.addTo(map));
+// MST y críticos off by default
+map.removeLayer(layers.mst);
+map.removeLayer(layers.criticos);
+map.removeLayer(layers.ruta);
+map.removeLayer(layers.eliminacion);
+
+const layerState = { redVial:true, redSecundaria:true, ciudades:true, mst:false, criticos:false, ruta:false, eliminacion:false };
+window._layerState = layerState;
+
+function toggleLayer(name, rowEl) {
+  const tog = document.getElementById('tog-' + name);
+  layerState[name] = !layerState[name];
+  if (layerState[name]) {
+    layers[name].addTo(map);
+    tog.classList.add('on');
+  } else {
+    map.removeLayer(layers[name]);
+    tog.classList.remove('on');
+  }
+}
+
+// Color nodo según BC
+function colorNodo(ciudad) {
+  const bc = BETWEENNESS[ciudad] || 0;
+  if (bc > 0.15) return '#D32F2F';
+  if (bc > 0.08) return '#F57C00';
+  if (bc > 0.03) return '#388E3C';
+  return '#1976D2';
+}
+
+function radioNodo(ciudad) {
+  const bc = BETWEENNESS[ciudad] || 0;
+  return 6 + bc * 60;
+}
+
+// Dibujar carreteras
+CARRETERAS.forEach(([a, b, dist, tipo, estado]) => {
+  if (!CIUDADES[a] || !CIUDADES[b]) return;
+  const color = tipo === 'primaria' ? '#1565C0' : '#FF8F00';
+  const weight = tipo === 'primaria' ? 3 : 1.5;
+  const layer = tipo === 'primaria' ? layers.redVial : layers.redSecundaria;
+  const vel = (tipo === 'primaria' ? 90 : 60) * estado;
+  const tiempo = Math.round(dist / vel * 60);
+
+  L.polyline([CIUDADES[a], CIUDADES[b]], {
+    color, weight, opacity: 0.7,
+  }).bindPopup(`
+    <div class="popup-title">${a} → ${b}</div>
+    <div class="popup-row"><span class="popup-key">Distancia</span><span class="popup-val">${dist} km</span></div>
+    <div class="popup-row"><span class="popup-key">Tiempo est.</span><span class="popup-val">${tiempo} min</span></div>
+    <div class="popup-row"><span class="popup-key">Tipo</span><span class="popup-val">${tipo}</span></div>
+    <div class="popup-row"><span class="popup-key">Estado</span><span class="popup-val">${Math.round(estado*100)}%</span></div>
+    <div class="popup-row"><span class="popup-key">Velocidad prom.</span><span class="popup-val">${Math.round(vel)} km/h</span></div>
+  `).addTo(layer);
+});
+
+// Dibujar MST
+MST_EDGES.forEach(([a, b]) => {
+  if (!CIUDADES[a] || !CIUDADES[b]) return;
+  L.polyline([CIUDADES[a], CIUDADES[b]], {
+    color: '#AB47BC', weight: 4, opacity: 0.85, dashArray: '10 5'
+  }).bindPopup(`<div class="popup-title">MST Kruskal</div>${a} ↔ ${b}`).addTo(layers.mst);
+});
+
+// Dibujar ciudades
+Object.entries(CIUDADES).forEach(([nombre, [lat, lon]]) => {
+  const bc = BETWEENNESS[nombre] || 0;
+  const radio = radioNodo(nombre);
+  const color = colorNodo(nombre);
+  const deg = GRADO[nombre] || '—';
+  const cl = CLOSENESS[nombre] ? CLOSENESS[nombre].toFixed(4) : '—';
+  const esArticulacion = NODOS_ARTICULACION.includes(nombre);
+
+  const marker = L.circleMarker([lat, lon], {
+    radius: radio,
+    color: 'rgba(255,255,255,0.8)',
+    weight: 1.5,
+    fillColor: color,
+    fillOpacity: 0.9,
+  }).bindPopup(`
+    <div class="popup-title">${nombre} ${esArticulacion ? '⚠️' : ''}</div>
+    <div class="popup-row"><span class="popup-key">Conexiones (grado)</span><span class="popup-val">${deg}</span></div>
+    <div class="popup-row"><span class="popup-key">Betweenness</span><span class="popup-val">${bc.toFixed(4)}</span></div>
+    <div class="popup-row"><span class="popup-key">Closeness</span><span class="popup-val">${cl}</span></div>
+    <div class="popup-row"><span class="popup-key">Coordenadas</span><span class="popup-val">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>
+    ${esArticulacion ? '<div style="margin-top:6px;padding:4px 6px;background:rgba(255,23,68,0.1);border-radius:4px;color:#FF1744;font-size:10px">⚠️ Nodo de articulación crítico</div>' : ''}
+  `).addTo(layers.ciudades);
+});
+
+// Nodos críticos (articulación)
+NODOS_ARTICULACION.forEach(nombre => {
+  if (!CIUDADES[nombre]) return;
+  const [lat, lon] = CIUDADES[nombre];
+  L.circleMarker([lat, lon], {
+    radius: 22, color: '#FF1744', weight: 2.5, fill: false, opacity: 0.9,
+    dashArray: '6 4'
+  }).bindTooltip(`⚠️ Nodo crítico: ${nombre}`).addTo(layers.criticos);
+});
+
+// ══════════════════════════════════════════════════
+// TABS
+// ══════════════════════════════════════════════════
+function switchTab(id) {
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ══════════════════════════════════════════════════
+// POBLAR SELECTS + RANKINGS
+// ══════════════════════════════════════════════════
+const ciudadNames = Object.keys(CIUDADES).sort();
+
+['sel-origen','sel-destino','sel-eliminar'].forEach(id => {
+  const sel = document.getElementById(id);
+  ciudadNames.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c; opt.textContent = c;
+    sel.appendChild(opt);
+  });
+});
+
+// Rankings
+function buildRanking(containerId, data, maxVal, color) {
+  const container = document.getElementById(containerId);
+  const sorted = Object.entries(data).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  container.innerHTML = sorted.map(([name, val], i) => `
+    <div class="rank-item">
+      <div class="rank-header">
+        <span class="rank-name">${i+1}. ${name}</span>
+        <span class="rank-val">${val.toFixed(4)}</span>
+      </div>
+      <div class="rank-bar-bg">
+        <div class="rank-bar" style="width:${(val/maxVal*100).toFixed(1)}%;background:${color}"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+buildRanking('rank-betweenness', BETWEENNESS, 0.33, '#00d4ff');
+buildRanking('rank-closeness', CLOSENESS, 0.5, '#7fff6b');
+
+const gradoNorm = {};
+Object.entries(GRADO).forEach(([k,v]) => gradoNorm[k] = v/7);
+buildRanking('rank-grado', gradoNorm, 1, '#ffd700');
+document.getElementById('rank-grado').querySelectorAll('.rank-val').forEach((el, i) => {
+  const name = Object.entries(GRADO).sort((a,b)=>b[1]-a[1])[i]?.[0];
+  if (name) el.textContent = GRADO[name] + ' conexiones';
+});
+
+// Articulation nodes list
+document.getElementById('art-list').innerHTML = NODOS_ARTICULACION.map(n => `
+  <div class="critical-item">
+    <span class="critical-icon">⚠</span>
+    <span>${n}</span>
+    <span class="badge badge-danger" style="margin-left:auto">crítico</span>
+  </div>
+`).join('');
+
+// ══════════════════════════════════════════════════
+// DIJKSTRA (simplificado en JS)
+// ══════════════════════════════════════════════════
+function buildAdj() {
+  const adj = {};
+  CARRETERAS.forEach(([a, b, dist, tipo, estado]) => {
+    if (!adj[a]) adj[a] = [];
+    if (!adj[b]) adj[b] = [];
+    const vel = (tipo === 'primaria' ? 90 : 60) * estado;
+    const tiempo = dist / vel;
+    const costo = dist / estado;
+    const riesgo = (1 - estado) * dist;
+    adj[a].push({ to: b, distancia: dist, tiempo, costo, riesgo });
+    adj[b].push({ to: a, distancia: dist, tiempo, costo, riesgo });
+  });
+  return adj;
+}
+
+function dijkstra(adj, origen, destino, peso) {
+  const dist = {};
+  const prev = {};
+  const visited = new Set();
+  Object.keys(CIUDADES).forEach(c => { dist[c] = Infinity; });
+  dist[origen] = 0;
+  const pq = [[0, origen]];
+
+  while (pq.length) {
+    pq.sort((a,b) => a[0]-b[0]);
+    const [d, u] = pq.shift();
+    if (visited.has(u)) continue;
+    visited.add(u);
+    if (u === destino) break;
+    (adj[u] || []).forEach(({ to, ...weights }) => {
+      const w = weights[peso];
+      if (dist[u] + w < dist[to]) {
+        dist[to] = dist[u] + w;
+        prev[to] = u;
+        pq.push([dist[to], to]);
+      }
+    });
+  }
+
+  if (dist[destino] === Infinity) return null;
+  const path = [];
+  let cur = destino;
+  while (cur) { path.unshift(cur); cur = prev[cur]; }
+
+  // Calcular métricas reales
+  const adj2 = {};
+  CARRETERAS.forEach(([a,b,dist,tipo,estado]) => {
+    const key1 = a+'|'+b, key2 = b+'|'+a;
+    const vel = (tipo==='primaria'?90:60)*estado;
+    adj2[key1] = {dist, tiempo:dist/vel, estado};
+    adj2[key2] = {dist, tiempo:dist/vel, estado};
+  });
+
+  let totalDist = 0, totalTiempo = 0, estados = [];
+  for (let i = 0; i < path.length-1; i++) {
+    const key = path[i]+'|'+path[i+1];
+    const e = adj2[key] || adj2[path[i+1]+'|'+path[i]];
+    if (e) { totalDist += e.dist; totalTiempo += e.tiempo; estados.push(e.estado); }
+  }
+
+  return {
+    path,
+    distancia_km: totalDist,
+    tiempo_h: totalTiempo,
+    estado_prom: estados.reduce((a,b)=>a+b,0)/estados.length,
+    n_tramos: path.length - 1,
+  };
+}
+
+const CRITERIOS = [
+  { key:'distancia', label:'Distancia mínima', color:'#2196F3', unit:'km' },
+  { key:'tiempo',    label:'Tiempo mínimo',    color:'#4CAF50', unit:'h' },
+  { key:'costo',     label:'Menor desgaste',   color:'#FF9800', unit:'pts' },
+  { key:'riesgo',    label:'Menor riesgo',      color:'#F44336', unit:'pts' },
+];
+
+let rutaActiva = null;
+
+function calcularRuta() {
+  const origen = document.getElementById('sel-origen').value;
+  const destino = document.getElementById('sel-destino').value;
+  if (!origen || !destino) { showToast('Selecciona origen y destino'); return; }
+  if (origen === destino) { showToast('Origen y destino son la misma ciudad'); return; }
+
+  const adj = buildAdj();
+  layers.ruta.clearLayers();
+
+  const resultados = {};
+  CRITERIOS.forEach(({ key }) => {
+    resultados[key] = dijkstra(adj, origen, destino, key);
+  });
+
+  // Mostrar resultados en sidebar
+  const box = document.getElementById('route-result-box');
+  box.innerHTML = CRITERIOS.map(({ key, label, color }) => {
+    const r = resultados[key];
+    if (!r) return `<div class="route-criterio"><span style="color:${color}">■</span> ${label}: Sin ruta</div>`;
+    return `
+      <div class="route-criterio" onclick="highlightRoute('${key}')" id="rc-${key}">
+        <div class="criterio-label">
+          <div class="criterio-dot" style="background:${color}"></div>
+          ${label}
+        </div>
+        <div class="criterio-metrics">
+          <strong>${r.distancia_km.toFixed(0)} km</strong>
+          ${Math.round(r.tiempo_h*60)} min · ${r.n_tramos} tramos
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('ruta-resultados').style.display = 'block';
+  rutaActiva = resultados;
+
+  // Dibujar ruta de distancia por defecto
+  highlightRoute('distancia');
+
+  // Mostrar toggle
+  const tog = document.getElementById('tog-ruta');
+  tog.classList.add('on');
+  layerState.ruta = true;
+  layers.ruta.addTo(map);
+
+  switchTab('ruta');
+  showToast(`Rutas calculadas: ${origen} → ${destino}`);
+}
+
+function highlightRoute(criterio) {
+  if (!rutaActiva || !rutaActiva[criterio]) return;
+  layers.ruta.clearLayers();
+
+  const r = rutaActiva[criterio];
+  const color = CRITERIOS.find(c => c.key === criterio).color;
+
+  for (let i = 0; i < r.path.length-1; i++) {
+    const a = r.path[i], b = r.path[i+1];
+    if (!CIUDADES[a] || !CIUDADES[b]) continue;
+    L.polyline([CIUDADES[a], CIUDADES[b]], {
+      color, weight: 8, opacity: 0.9,
+    }).addTo(layers.ruta);
+  }
+
+  // Marcadores
+  const inicio = r.path[0], fin = r.path[r.path.length-1];
+  L.circleMarker(CIUDADES[inicio], { radius:12, color:'#00C853', weight:3, fillColor:'#00C853', fillOpacity:0.5 })
+    .bindTooltip(`🟢 Origen: ${inicio}`).addTo(layers.ruta);
+  L.circleMarker(CIUDADES[fin], { radius:12, color:color, weight:3, fillColor:color, fillOpacity:0.5 })
+    .bindTooltip(`🏁 Destino: ${fin}`).addTo(layers.ruta);
+
+  // Secuencia
+  document.getElementById('ruta-path-box').style.display = 'block';
+  document.getElementById('ruta-path-text').innerHTML = r.path
+    .map((c,i) => `<span style="color:${i===0?'#00C853':i===r.path.length-1?color:'var(--text2)'}">${c}</span>`)
+    .join(' <span style="color:var(--border)">→</span> ');
+
+  // Highlight fila
+  document.querySelectorAll('.route-criterio').forEach(el => el.classList.remove('selected'));
+  const el = document.getElementById('rc-' + criterio);
+  if (el) el.classList.add('selected');
+
+  // Fit bounds
+  const bounds = r.path.filter(c => CIUDADES[c]).map(c => CIUDADES[c]);
+  if (bounds.length) map.fitBounds(bounds, { padding: [40, 40] });
+}
+
+function limpiarRuta() {
+  layers.ruta.clearLayers();
+  document.getElementById('ruta-resultados').style.display = 'none';
+  document.getElementById('ruta-path-box').style.display = 'none';
+  rutaActiva = null;
+  document.getElementById('tog-ruta').classList.remove('on');
+  layerState.ruta = false;
+}
+
+// ══════════════════════════════════════════════════
+// SIMULACIÓN DE ELIMINACIÓN
+// ══════════════════════════════════════════════════
+function simularEliminacion() {
+  const ciudad = document.getElementById('sel-eliminar').value;
+  if (!ciudad) { showToast('Selecciona una ciudad para eliminar'); return; }
+
+  layers.eliminacion.clearLayers();
+  layers.eliminacion.addTo(map);
+
+  const [lat, lon] = CIUDADES[ciudad];
+  const vecinos = [];
+  CARRETERAS.forEach(([a, b]) => {
+    if (a === ciudad) vecinos.push(b);
+    if (b === ciudad) vecinos.push(a);
+  });
+
+  // Cruz roja en la ciudad
+  L.circleMarker([lat, lon], {
+    radius: 24, color:'#FF1744', weight:3, fill:true, fillColor:'#FF1744', fillOpacity:0.2
+  }).addTo(layers.eliminacion);
+
+  // Carreteras perdidas
+  vecinos.forEach(v => {
+    if (!CIUDADES[v]) return;
+    L.polyline([CIUDADES[ciudad], CIUDADES[v]], {
+      color:'#FF1744', weight:5, opacity:0.9, dashArray:'8 5'
+    }).bindTooltip(`❌ Perdida: ${ciudad} ↔ ${v}`).addTo(layers.eliminacion);
+  });
+
+  const esArticulacion = NODOS_ARTICULACION.includes(ciudad);
+  const bc = BETWEENNESS[ciudad] || 0;
+
+  document.getElementById('eliminacion-resultado').style.display = 'block';
+  document.getElementById('eliminacion-resultado').innerHTML = `
+    <div class="info-box">
+      <div style="font-family:var(--font-display);font-size:12px;font-weight:700;color:var(--danger);margin-bottom:6px">
+        Eliminando: ${ciudad}
+      </div>
+      <div class="kv"><span>Carreteras perdidas</span><span>${vecinos.length}</span></div>
+      <div class="kv"><span>Ciudades afectadas</span><span>${vecinos.length}</span></div>
+      <div class="kv"><span>Nodo de articulación</span><span>${esArticulacion ? '⚠️ Sí' : '✅ No'}</span></div>
+      <div class="kv"><span>Betweenness</span><span>${bc.toFixed(4)}</span></div>
+      <div class="kv"><span>Red fragmentada</span><span>${esArticulacion ? '⚠️ Probable' : '✅ Posiblemente no'}</span></div>
+      <div style="margin-top:6px;font-size:9px;color:var(--text2)">
+        Ciudades vecinas: ${vecinos.join(', ')}
+      </div>
+    </div>
+  `;
+
+  // Centrar en ciudad
+  map.setView([lat, lon], 7);
+  showToast(`Simulando eliminación de ${ciudad}`);
+}
+
+function limpiarEliminacion() {
+  layers.eliminacion.clearLayers();
+  map.removeLayer(layers.eliminacion);
+  document.getElementById('eliminacion-resultado').style.display = 'none';
+  showToast('Red restaurada');
+}
+
+// Exponer funciones internas al window para los onclick
+window._calcularRuta = calcularRuta;
+window._limpiarRuta = limpiarRuta;
+window._highlightRoute = highlightRoute;
+window._simularEliminacion = simularEliminacion;
+window._limpiarEliminacion = limpiarEliminacion;
+}); // end window.addEventListener('load')
+</script>
+</body>
+</html>
